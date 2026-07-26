@@ -1,0 +1,16 @@
+{
+  "name": "Family Points",
+  "short_name": "Family Points",
+  "description": "Puntos por cuidar de los peques, repartidos en familia.",
+  "lang": "es",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fff7f3",
+  "theme_color": "#ff7a59",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icon-maskable.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

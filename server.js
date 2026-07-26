@@ -33,6 +33,7 @@ app.use(helmet({
       imgSrc: ["'self'", "data:"],
       connectSrc: ["'self'"],
       manifestSrc: ["'self'"],
+      workerSrc: ["'self'"], // service worker de la PWA
       baseUri: ["'self'"],
       formAction: ["'self'"],
       frameAncestors: ["'none'"],
@@ -40,8 +41,6 @@ app.use(helmet({
     },
   },
 }));
-
-app.use(express.json({ limit: "2mb" }));
 
 const PUBLIC_DIR = path.join(__dirname, "public");
 const INDEX = path.join(PUBLIC_DIR, "index.html");
@@ -51,6 +50,10 @@ const PORT = process.env.PORT || 3000;
 const apiLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 3000, standardHeaders: "draft-7", legacyHeaders: false });
 const createLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 40, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "too_many_families" } });
 app.use("/api", apiLimiter);
+
+// El body solo se parsea en la API y DESPUÉS del rate limit, para no gastar
+// CPU/memoria con cuerpos de hasta 2 MB en peticiones que se van a rechazar.
+app.use("/api", express.json({ limit: "2mb" }));
 
 // ---------------------------------------------------------------------------
 // Saneado (la API nunca confía en el cliente)
@@ -73,8 +76,23 @@ function cleanSettings(s) {
 const avatarIdx = (v, d) => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n < 24 ? Math.floor(n) : d; };
 const cleanMember = (m) => ({ id: str(m && m.id, 40) || uid(), name: str(m && m.name, 24) || "Sin nombre", avatar: avatarIdx(m && m.avatar, 0) });
 const cleanChild = (c) => ({ id: str(c && c.id, 40) || uid(), name: str(c && c.name, 24) || "Peque", avatar: avatarIdx(c && c.avatar, 2) });
+// Reglas con las que se calculó un turno. Se guardan junto a los puntos para
+// que cambiar los ajustes no reescriba el marcador de meses pasados.
+function cleanRule(r) {
+  if (!r || typeof r !== "object") return null;
+  const kids = Number(r.kids);
+  return {
+    rate: numOr(r.rate, 1),
+    dayStart: isTime(r.dayStart) ? r.dayStart : "06:00",
+    dayEnd: isTime(r.dayEnd) ? r.dayEnd : "22:00",
+    perChild: !!r.perChild,
+    kids: Number.isFinite(kids) && kids > 0 ? Math.floor(kids) : null,
+  };
+}
+
 function cleanShift(sh) {
   sh = sh || {};
+  const pts = Number(sh.points);
   return {
     id: str(sh.id, 40) || uid(),
     date: isDate(sh.date) ? sh.date : new Date().toISOString().slice(0, 10),
@@ -83,6 +101,9 @@ function cleanShift(sh) {
     end: isTime(sh.end) ? sh.end : "",
     kids: sh.kids != null && sh.kids !== "" && Number.isFinite(Number(sh.kids)) ? Math.max(0, Math.floor(Number(sh.kids))) : null,
     note: str(sh.note, 120),
+    // Puntos congelados al apuntarlo (null = turno anterior a esta versión).
+    points: sh.points != null && Number.isFinite(pts) && pts >= 0 ? Math.min(pts, 1e6) : null,
+    rule: cleanRule(sh.rule),
   };
 }
 
@@ -152,6 +173,10 @@ async function initStore() {
         const r = await pool.query("UPDATE families SET data = $2, updated_at = now() WHERE code = $1 RETURNING updated_at", [code, data]);
         return r.rows[0] ? { updatedAt: r.rows[0].updated_at.toISOString() } : null;
       },
+      async rename(from, to) {
+        const r = await pool.query("UPDATE families SET code = $2, updated_at = now() WHERE code = $1 RETURNING updated_at", [from, to]);
+        return r.rows[0] ? { updatedAt: r.rows[0].updated_at.toISOString() } : null;
+      },
       // Lectura-modificación-escritura atómica para evitar cambios perdidos.
       async mutate(code, fn) {
         const client = await pool.connect();
@@ -183,6 +208,14 @@ async function initStore() {
       async get(code) { const v = mem.get(code); return v ? { data: v.data, updatedAt: v.updatedAt } : null; },
       async create(code, data) { const updatedAt = new Date().toISOString(); mem.set(code, { data, updatedAt }); return { updatedAt }; },
       async replace(code, data) { if (!mem.has(code)) return null; const updatedAt = new Date().toISOString(); mem.set(code, { data, updatedAt }); return { updatedAt }; },
+      async rename(from, to) {
+        const v = mem.get(from);
+        if (!v) return null;
+        const updatedAt = new Date().toISOString();
+        mem.set(to, { data: v.data, updatedAt });
+        mem.delete(from);
+        return { updatedAt };
+      },
       async mutate(code, fn) {
         const v = mem.get(code);
         if (!v) return null;
@@ -206,8 +239,11 @@ const wrap = (fn) => (req, res) => fn(req, res).catch((err) => {
 
 // Crear una familia nueva
 app.post("/api/family", createLimiter, wrap(async (req, res) => {
-  let code;
-  for (let i = 0; i < 6; i++) { code = randomCode(); if (!(await store.get(code))) break; }
+  let code = null;
+  for (let i = 0; i < 6; i++) { const c = randomCode(); if (!(await store.get(c))) { code = c; break; } }
+  // Con ~1,1e12 combinaciones esto no debería pasar nunca; si pasa, mejor un
+  // error claro que un INSERT con clave duplicada.
+  if (!code) return res.status(503).json({ error: "code_unavailable" });
   const data = defaultState();
   const { updatedAt } = await store.create(code, data);
   res.status(201).json({ code, data, updatedAt });
@@ -215,9 +251,28 @@ app.post("/api/family", createLimiter, wrap(async (req, res) => {
 
 // Leer el estado de una familia
 app.get("/api/family/:code", wrap(async (req, res) => {
-  const row = await store.get(normalizeCode(req.params.code));
+  const code = normalizeCode(req.params.code);
+  const row = await store.get(code);
   if (!row) return res.status(404).json({ error: "not_found" });
-  res.json({ code: normalizeCode(req.params.code), data: row.data, updatedAt: row.updatedAt });
+  // Cada dispositivo pregunta cada 6 s: con ETag, mientras no cambie nada la
+  // respuesta es un 304 sin cuerpo en vez del estado entero.
+  const etag = '"' + row.updatedAt + '"';
+  res.set("ETag", etag);
+  res.set("Cache-Control", "no-cache");
+  if (req.headers["if-none-match"] === etag) return res.status(304).end();
+  res.json({ code, data: row.data, updatedAt: row.updatedAt });
+}));
+
+// Cambiar el código (y con él el enlace) sin perder los datos: sirve para
+// invalidar un enlace que se ha compartido de más.
+app.post("/api/family/:code/rotate", createLimiter, wrap(async (req, res) => {
+  const code = normalizeCode(req.params.code);
+  let next = null;
+  for (let i = 0; i < 6; i++) { const c = randomCode(); if (!(await store.get(c))) { next = c; break; } }
+  if (!next) return res.status(503).json({ error: "code_unavailable" });
+  const moved = await store.rename(code, next);
+  if (!moved) return res.status(404).json({ error: "not_found" });
+  res.json({ code: next, previous: code, updatedAt: moved.updatedAt });
 }));
 
 // Reemplazo completo (solo para importar / vaciar: sobrescrituras intencionadas)
@@ -278,12 +333,16 @@ app.delete("/api/family/:code/shifts/:id", wrap(async (req, res) => {
 
 app.get("/api/health", (req, res) => res.json({ ok: true, storage: store.kind }));
 
+// Cualquier otra ruta de la API responde JSON, no el HTML de la SPA.
+app.use("/api", (req, res) => res.status(404).json({ error: "not_found" }));
+
 // ---------------------------------------------------------------------------
 // Web estática + SPA
 // ---------------------------------------------------------------------------
 app.use(express.static(PUBLIC_DIR));
 app.use((req, res, next) => {
-  if (req.method === "GET" && !req.path.startsWith("/api")) return res.sendFile(INDEX);
+  // /api ya se ha resuelto arriba, así que aquí solo llegan rutas de la web.
+  if (req.method === "GET" || req.method === "HEAD") return res.sendFile(INDEX);
   next();
 });
 

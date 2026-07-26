@@ -238,6 +238,26 @@ tbody tr:hover { background: color-mix(in srgb, var(--primary) 5%, transparent);
 
 .col-valid, .col-points { text-align: right; }
 .cell-valid { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; padding-right: 10px; }
+.overnight { cursor: help; }
+.cell-points.stale { cursor: help; }
+.cell-points.stale::after { content: "*"; color: var(--muted); font-weight: 700; }
+
+/* Diferencia entre los dos primeros del marcador */
+.score-gap {
+  margin: 10px 0 0; text-align: center; font-weight: 700; color: var(--text);
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px;
+}
+
+/* Cabecera de día dentro de la tabla */
+#shifts-body tr.day-head td {
+  background: var(--bg-soft, rgba(127,127,127,.09)); font-weight: 800; padding: 8px 10px;
+  border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+}
+#shifts-body tr.day-head .day-name { }
+#shifts-body tr.day-head .day-pts { float: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Botón de cronómetro: cambia de aspecto cuando hay un turno abierto */
+.btn-now.running { background: var(--accent-2, #ff6b6b); color: #fff; border-color: transparent; }
 .cell-points { text-align: right; font-weight: 900; font-variant-numeric: tabular-nums; padding-right: 10px; }
 .cell-points.warn { color: var(--muted); font-weight: 700; }
 

@@ -7,6 +7,8 @@
   <title>Family Points</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%AD%90%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
 </head>
 <body>
   <header class="topbar">
@@ -18,7 +20,7 @@
       </div>
     </div>
     <div class="topbar-actions">
-      <span id="sync-status" class="sync" hidden></span>
+      <span id="sync-status" class="sync" role="status" aria-live="polite" hidden></span>
       <button id="btn-home" class="icon-btn" title="Inicio" aria-label="Ir al inicio" hidden>🏠</button>
       <button id="btn-settings" class="icon-btn" title="Ajustes" aria-label="Ajustes" hidden>⚙️</button>
     </div>
@@ -142,11 +144,15 @@
       </div>
     </div>
     <section id="scoreboard" class="scoreboard" aria-label="Marcador de puntos"></section>
+    <p id="score-gap" class="score-gap" role="status" aria-live="polite" hidden></p>
 
     <section class="card">
       <div class="card-head">
         <h2>📋 Turnos de cuidado</h2>
-        <button id="btn-add" class="btn btn-primary">+ Añadir turno</button>
+        <div class="btn-row">
+          <button id="btn-now" class="btn btn-now">⏱ Empiezo ahora</button>
+          <button id="btn-add" class="btn btn-primary">+ Añadir turno</button>
+        </div>
       </div>
       <p class="hint">Apunta cuándo uno se queda con los peques mientras el otro sale. Solo cuentan las horas dentro del horario (<span id="hint-window">06:00–22:00</span>).</p>
       <div class="table-wrap">
@@ -167,8 +173,9 @@
           <tbody id="shifts-body"></tbody>
         </table>
       </div>
-      <div id="empty-state" class="empty-state" hidden>
-        <p>🌱 Todavía no hay turnos. Pulsa <strong>“+ Añadir turno”</strong> para empezar.</p>
+      <div id="empty-state" class="empty-state" role="status" aria-live="polite" hidden>
+        <p id="empty-none">🌱 Todavía no hay turnos. Pulsa <strong>“+ Añadir turno”</strong> para empezar.</p>
+        <p id="empty-period" hidden>🔍 No hay turnos en este periodo. Pulsa <strong>“Total”</strong> en el marcador para verlos todos.</p>
       </div>
     </section>
   </main>
@@ -201,6 +208,9 @@
             <input id="set-perchild" type="checkbox" />
             <span>Multiplicar puntos por número de peques cuidados</span>
           </label>
+          <p class="hint">Estas reglas se aplican a los turnos que apuntes a partir de ahora. Los ya apuntados conservan los puntos que tenían, para que el marcador no cambie solo.</p>
+          <p id="recalc-hint" class="hint"></p>
+          <button id="btn-recalc" class="btn btn-sm">🔄 Recalcular turnos anteriores</button>
         </fieldset>
 
         <fieldset>
@@ -231,6 +241,8 @@
             <button id="btn-export-csv" class="btn btn-sm">📊 Excel (.csv)</button>
             <input id="file-input" type="file" accept="application/json,.json" hidden />
           </div>
+          <button id="btn-rotate" class="btn btn-sm">🔑 Cambiar el código de la familia</button>
+          <p class="hint">Genera un enlace nuevo y deja el anterior sin efecto, por si lo has compartido de más. Los datos se conservan.</p>
           <button id="btn-reset" class="btn btn-danger btn-sm">🗑️ Vaciar esta familia</button>
           <p class="hint">Los puntos se guardan en la nube y se comparten con quien tenga el enlace. Exportar sirve de copia de seguridad.</p>
         </fieldset>
@@ -238,12 +250,13 @@
     </div>
   </div>
 
-  <div id="toast" class="toast" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <footer class="footer">
     <span>Hecho con 💛 para repartir el cuidado con justicia · <a href="https://github.com/Pipa-stack/family-points" target="_blank" rel="noopener">código</a></span>
   </footer>
 
+  <script src="/points.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
