@@ -1,4 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Family Points">
-  <rect width="512" height="512" rx="112" fill="#ff7a59"/>
-  <path fill="#fff7f3" d="M256 96l45.4 92 101.6 14.8-73.5 71.6 17.3 101.2L256 328l-90.8 47.6 17.3-101.2-73.5-71.6L210.6 188z"/>
+  <rect width="512" height="512" rx="112" fill="#e2593a"/>
+  <path fill="#fbf6f0" d="M256 96l45.4 92 101.6 14.8-73.5 71.6 17.3 101.2L256 328l-90.8 47.6 17.3-101.2-73.5-71.6L210.6 188z"/>
 </svg>

@@ -36,6 +36,14 @@ Ejecuta la revisión antes de cada despliegue importante: pásalos por el diff p
 - Cálculo de puntos correcto en casos borde (nocturno, salida<entrada, multiplicador por peques), con test unitario en `test/points.test.js`.
 - Nada de pérdida de datos: lo editado sin conexión se sube al reconectar, no se descarta.
 
+## Sistema de diseño
+Lee **`DESIGN.md`** antes de cualquier decisión visual o de interfaz. Ahí están la paleta,
+la tipografía, el espaciado y la dirección estética. No te desvíes sin aprobación explícita,
+y en revisiones marca el código que no lo cumpla. Reglas que se rompen con facilidad:
+- Nada de azul ni morado como color de marca; nada de degradados ni 3D brillante.
+- Fuentes **autoalojadas** en `public/fonts/` (la CSP `style-src 'self'` bloquea Google Fonts).
+- La lista de turnos es un **cuaderno legible**, no un formulario: los campos solo aparecen al abrir una línea.
+
 ## Convenciones
 - El helper `el(tag, props)` de `app.js` pone las claves con guion (`data-label`, `aria-label`) como **atributo**; el resto como propiedad.
 - Los assets se enlazan con ruta **absoluta** (`/app.js`, `/styles.css`) porque la ruta `/f/CODE` rompería las relativas.

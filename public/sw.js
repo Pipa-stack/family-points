@@ -6,8 +6,11 @@
    nunca se cachea: de eso ya se encarga app.js con localStorage. */
 "use strict";
 
-const CACHE = "family-points-v1";
-const SHELL = ["/", "/app.js", "/points.js", "/styles.css", "/icon.svg", "/manifest.webmanifest"];
+const CACHE = "family-points-v2";
+const SHELL = [
+  "/", "/app.js", "/points.js", "/styles.css", "/icon.svg", "/manifest.webmanifest",
+  "/fonts/fraunces-latin.woff2", "/fonts/instrument-sans-latin.woff2",
+];
 
 // /f/CODE devuelve el mismo index.html que /, así que se guarda una sola
 // entrada en vez de una por familia.

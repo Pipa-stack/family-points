@@ -9,10 +9,10 @@
 (() => {
   "use strict";
 
-  // Orden pensado para que los primeros miembros NO usen el coral de marca:
-  // violeta, teal, azul, naranja, rosa y (por último) coral.
-  const PALETTE = ["var(--accent-1)", "var(--accent-3)", "var(--accent-5)", "var(--accent-4)", "var(--accent-6)", "var(--accent-2)"];
-  const PALETTE_HEX = ["#7c5cff", "#1fb6a6", "#4dabf7", "#ff9f43", "#f368e0", "#ff6b6b"];
+  // Colores de miembro (ver DESIGN.md). Los dos primeros NO usan el terracota
+  // de marca, para que el color de una persona no se confunda con una acción.
+  const PALETTE = ["var(--accent-1)", "var(--accent-2)", "var(--accent-3)", "var(--accent-4)", "var(--accent-5)", "var(--accent-6)"];
+  const PALETTE_HEX = ["#7d4a6b", "#2f6f5e", "#e2593a", "#c98a16", "#2c7a8c", "#a64b3a"];
 
   // ---- avatares pixel-art (cara + pelo; la camiseta usa el color del miembro) ----
   const AVATAR_STYLES = [
@@ -76,6 +76,7 @@
   let meId = null;
   let period = localStorage.getItem(PERIOD_KEY) || "all";
   let pollTimer = null;
+  let editingId = null; // turno con el editor abierto en el cuaderno
 
   // cola de guardado
   const dirtyShiftIds = new Set();
@@ -356,7 +357,8 @@
       const isMe = t.member.id === meId;
       const card = el("div", { className: "score-card" + (isLeader ? " leader" : "") + (isMe ? " me" : "") });
       card.style.setProperty("--chip", colorFor(t.member.id));
-      const who = el("div", { className: "who" }, [avatarImg(t.member.avatar || 0, colorHexFor(t.member.id), 30), document.createTextNode(t.member.name)]);
+      // Retratos a 44px: son los adultos, no mascotas de recompensa (DESIGN.md).
+      const who = el("div", { className: "who" }, [avatarImg(t.member.avatar || 0, colorHexFor(t.member.id), 44), document.createTextNode(t.member.name)]);
       if (isMe) who.append(el("span", { className: "me-tag" }, "· tú"));
       card.append(
         who,
@@ -399,16 +401,17 @@
     sel.classList.toggle("needs-pick", !meId); // empuja a elegirte para activar el "· tú"
   }
 
-  // ---- render: tabla ---------------------------------------------------
+  // ---- render: el cuaderno ---------------------------------------------
+  // En reposo cada turno es una línea legible; los campos solo aparecen al
+  // abrirla. Ver "El patrón cuaderno" en DESIGN.md.
   function renderTable() {
-    const body = $("#shifts-body");
+    const body = $("#shifts-list");
     body.innerHTML = "";
     const shifts = visibleShifts();
     $("#empty-state").hidden = shifts.length > 0;
     // Distingue "no hay nada" de "no hay nada en este periodo".
     $("#empty-none").hidden = state.shifts.length > 0;
     $("#empty-period").hidden = state.shifts.length === 0;
-    document.querySelectorAll("[data-perchild-col]").forEach((c) => (c.hidden = !state.settings.perChild));
     // Agrupados por día, del más reciente al más antiguo.
     let lastDate = null;
     for (const shift of shifts) {
@@ -419,12 +422,10 @@
 
   function dayHeader(date, shifts) {
     const pts = shifts.filter((s) => s.date === date).reduce((a, s) => a + shiftPoints(s), 0);
-    const tr = el("tr", { className: "day-head", "data-day": date });
-    tr.append(el("td", { colSpan: 9 }, [
+    return el("div", { className: "day-head", "data-day": date }, [
       el("span", { className: "day-name", textContent: dayLabel(date) }),
       el("span", { className: "day-pts", textContent: `${fmt(pts)} ${unit(pts)}` }),
-    ]));
-    return tr;
+    ]);
   }
 
   function dayLabel(date) {
@@ -435,20 +436,79 @@
     return t.charAt(0).toUpperCase() + t.slice(1);
   }
 
-  // Sustituye una sola fila (y el total de su día) en vez de rehacer la tabla.
+  // Sustituye una sola línea (y el total de su día) en vez de rehacer el cuaderno.
   function replaceRow(shift) {
-    const old = $("#shifts-body").querySelector(`tr[data-id="${CSS.escape(shift.id)}"]`);
+    const old = $("#shifts-list").querySelector(`[data-id="${CSS.escape(shift.id)}"]`);
     if (!old) return renderTable();
     old.replaceWith(renderRow(shift));
   }
   function refreshDay(date) {
-    const head = $("#shifts-body").querySelector(`tr[data-day="${CSS.escape(date)}"]`);
+    const head = $("#shifts-list").querySelector(`[data-day="${CSS.escape(date)}"]`);
     if (head) head.replaceWith(dayHeader(date, visibleShifts()));
   }
 
-  function renderRow(shift) {
-    const tr = el("tr", { "data-id": shift.id });
-    tr.append(cell("Fecha", inputEl("date", shift.date, (v) => update(shift, "date", v), { "aria-label": "Fecha" })));
+  const renderRow = (shift) => (editingId === shift.id ? renderEditor(shift) : renderEntry(shift));
+
+  function openEditor(id) { editingId = id; renderTable(); focusShift(id); }
+  function closeEditor() {
+    const id = editingId;
+    editingId = null;
+    if (!id) return;
+    const sh = state.shifts.find((s) => s.id === id);
+    if (sh) replaceRow(sh); else renderTable();
+  }
+
+  // Texto de la línea en reposo: "09:00 – 13:00" / "09:00 – …" si sigue abierto.
+  function whenText(shift) {
+    if (!isTime(shift.start)) return "Sin horas";
+    return isTime(shift.end) ? `${shift.start} – ${shift.end}` : `${shift.start} – …`;
+  }
+
+  function renderEntry(shift) {
+    const pts = shiftPoints(shift);
+    const stale = isStale(shift);
+    const row = el("button", {
+      type: "button",
+      className: "entry" + (pts === 0 ? " zero" : "") + (stale ? " stale" : ""),
+      "data-id": shift.id,
+      "aria-label": `Editar turno de ${memberById(shift.memberId)?.name || "sin asignar"}, ${whenText(shift)}, ${fmt(pts)} ${unit(pts)}`,
+    });
+    row.style.setProperty("--who", colorFor(shift.memberId));
+
+    const when = el("span", { className: "when", textContent: whenText(shift) });
+    if (crossesMidnight(shift)) {
+      when.append(el("span", { className: "overnight", title: "El turno acaba al día siguiente", textContent: " 🌙" }));
+    }
+    const bits = [memberById(shift.memberId)?.name || "sin asignar"];
+    const hours = validHours(shift);
+    if (isTime(shift.start) && isTime(shift.end)) {
+      if (toMin(shift.end) === toMin(shift.start)) bits.push("entrada = salida");
+      else if (hours === 0) bits.push("fuera de horario");
+      else bits.push(fmt(hours) + " h");
+    }
+    if (state.settings.perChild) bits.push(kidsFor(shift) + " peques");
+    if (shift.note) bits.push(shift.note);
+
+    const ptsNode = el("span", { className: "pts" }, [
+      document.createTextNode(fmt(pts)),
+      el("small", { textContent: " " + unit(pts) }),
+    ]);
+    if (shift.rule) ptsNode.title = ruleText(shift) + (stale ? " · las reglas han cambiado desde entonces" : "");
+
+    row.append(
+      el("span", { className: "dot" }),
+      el("span", { className: "txt" }, [when, el("span", { className: "meta", textContent: bits.join(" · ") })]),
+      ptsNode,
+    );
+    row.addEventListener("click", () => openEditor(shift.id));
+    return row;
+  }
+
+  const editField = (label, node, wide) => el("label", { className: "edit-field" + (wide ? " wide" : "") }, [el("span", { textContent: label }), node]);
+
+  function renderEditor(shift) {
+    const box = el("div", { className: "entry-edit", "data-id": shift.id });
+    box.style.setProperty("--who", colorFor(shift.memberId));
 
     const sel = el("select", { className: "cell-select", "aria-label": "Quién se queda" });
     for (const m of state.members) sel.append(el("option", { value: m.id, textContent: m.name, selected: m.id === shift.memberId }));
@@ -457,48 +517,33 @@
     }
     sel.value = shift.memberId;
     sel.addEventListener("change", () => update(shift, "memberId", sel.value));
-    tr.append(cell("Quién se queda", sel));
 
-    tr.append(cell("Entrada", inputEl("time", shift.start, (v) => update(shift, "start", v), { "aria-label": "Hora de entrada" })));
-    tr.append(cell("Salida", inputEl("time", shift.end, (v) => update(shift, "end", v), { "aria-label": "Hora de salida" })));
-
-    const kidsTd = cell("Nº peques", inputEl("number", shift.kids != null ? shift.kids : "", (v) => update(shift, "kids", v === "" ? null : Math.max(0, parseInt(v, 10) || 0)), { min: "0", step: "1", placeholder: String(state.children.length || 1), "aria-label": "Número de peques" }));
-    kidsTd.className = "col-kids";
-    kidsTd.hidden = !state.settings.perChild;
-    tr.append(kidsTd);
-
-    tr.append(cell("Nota", inputEl("text", shift.note, (v) => update(shift, "note", v), { placeholder: "Opcional", maxLength: "120", "aria-label": "Nota" })));
-
-    const hours = validHours(shift);
-    const hoursCell = labelCell("Horas válidas", "cell-valid", hours ? fmt(hours) + " h" : "—");
-    if (crossesMidnight(shift)) {
-      hoursCell.append(el("span", { className: "overnight", title: "El turno acaba al día siguiente", textContent: " 🌙" }));
+    const grid = el("div", { className: "edit-grid" }, [
+      editField("Fecha", inputEl("date", shift.date, (v) => update(shift, "date", v), { "aria-label": "Fecha" })),
+      editField("Quién se queda", sel),
+      editField("Entrada", inputEl("time", shift.start, (v) => update(shift, "start", v), { "aria-label": "Hora de entrada" })),
+      editField("Salida", inputEl("time", shift.end, (v) => update(shift, "end", v), { "aria-label": "Hora de salida" })),
+    ]);
+    if (state.settings.perChild) {
+      grid.append(editField("Nº peques", inputEl("number", shift.kids != null ? shift.kids : "", (v) => update(shift, "kids", v === "" ? null : Math.max(0, parseInt(v, 10) || 0)), { min: "0", step: "1", placeholder: String(state.children.length || 1), "aria-label": "Número de peques" })));
     }
-    tr.append(hoursCell);
+    grid.append(editField("Nota", inputEl("text", shift.note, (v) => update(shift, "note", v), { placeholder: "Opcional", maxLength: "120", "aria-label": "Nota" }), true));
+    box.append(grid);
 
-    const pts = shiftPoints(shift);
-    const bothTimes = isTime(shift.start) && isTime(shift.end);
-    let ptsText = fmt(pts);
-    if (bothTimes && toMin(shift.end) === toMin(shift.start)) ptsText = "0 (entrada = salida)";
-    else if (bothTimes && hours === 0) ptsText = "0 (fuera de horario)";
-    const stale = isStale(shift);
-    const ptsCell = labelCell("Puntos", "cell-points" + (pts === 0 ? " warn" : "") + (stale ? " stale" : ""), ptsText);
-    if (shift.rule) ptsCell.title = ruleText(shift) + (stale ? " · las reglas han cambiado desde entonces" : "");
-    tr.append(ptsCell);
-
-    const del = el("button", { className: "row-del", title: "Borrar turno", "aria-label": "Borrar turno", textContent: "🗑️" });
+    const del = el("button", { className: "row-del", type: "button", title: "Borrar turno", "aria-label": "Borrar turno", textContent: "🗑️ Borrar" });
     del.addEventListener("click", () => {
+      editingId = null;
       state.shifts = state.shifts.filter((s) => s.id !== shift.id);
       dirtyShiftIds.delete(shift.id);
       renderAll();
       queueDelete(shift.id);
     });
-    tr.append(el("td", { className: "col-actions" }, del));
-    return tr;
+    const done = el("button", { className: "btn btn-sm", type: "button", textContent: "Listo" });
+    done.addEventListener("click", closeEditor);
+    box.append(el("div", { className: "edit-foot" }, [del, done]));
+    return box;
   }
 
-  function cell(label, node) { const td = el("td", { "data-label": label }); td.append(node); return td; }
-  function labelCell(label, cls, text) { return el("td", { className: cls, "data-label": label, textContent: text }); }
   function inputEl(type, value, onInput, extra = {}) {
     const input = el("input", Object.assign({ type, value: value ?? "", className: "cell-input" }, extra));
     input.addEventListener("change", () => onInput(input.value));
@@ -515,9 +560,10 @@
     freeze(shift); // editar un turno lo recalcula con las reglas de hoy
     renderScoreboard();
     // Cambiar la fecha puede sacar el turno del periodo visible o cambiarlo de
-    // grupo; el resto de campos solo afectan a su fila y al total de su día.
+    // grupo; el resto de campos solo afectan a su línea y al total de su día.
+    // Con el editor abierto no se toca la línea: se recompone al cerrarlo.
     if (key === "date") renderTable();
-    else { replaceRow(shift); refreshDay(shift.date); }
+    else { if (editingId !== shift.id) replaceRow(shift); refreshDay(shift.date); }
     queueShift(shift.id);
   }
 
@@ -538,10 +584,11 @@
   }
 
   function focusShift(id, sel) {
-    $("#shifts-body").querySelector(`tr[data-id="${CSS.escape(id)}"]`)?.querySelector(sel || "input")?.focus();
+    $("#shifts-list").querySelector(`[data-id="${CSS.escape(id)}"]`)?.querySelector(sel || "input")?.focus();
   }
 
-  function addShift() { focusShift(newShift({}).id); }
+  // Un turno nuevo se crea con el editor abierto: no hay nada que leer todavía.
+  function addShift() { openEditor(newShift({}).id); }
 
   // Hora actual redondeada a 5 minutos, que es como se apunta de verdad.
   function nowHHMM() {
@@ -916,7 +963,11 @@
     $("#btn-rotate").addEventListener("click", rotateCode);
     $("#btn-reset").addEventListener("click", resetAll);
 
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSettings(); });
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      if (!$("#settings-overlay").hidden) return closeSettings();
+      closeEditor();
+    });
     window.addEventListener("online", () => { if (familyCode) flushPending(); });
   }
 
